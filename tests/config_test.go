@@ -7,13 +7,10 @@ import (
 	worker "email-worker/internal/worker"
 )
 
-func TestEmailWorkerJobsAreDisabledByDefault(t *testing.T) {
+func TestEmailWorkerLoadsRequiredConfiguration(t *testing.T) {
 	cfg, err := worker.LoadConfig(lookup(baseEmailWorkerConfig()))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if cfg.CampaignSendingEnabled || cfg.GmailMonitoringEnabled {
-		t.Fatal("email workloads must be opt-in")
 	}
 	if cfg.ExitWhenIdle || cfg.IdleExitInterval.Seconds() != 45 {
 		t.Fatal("idle exit must default to disabled with a 45-second interval")
@@ -22,12 +19,8 @@ func TestEmailWorkerJobsAreDisabledByDefault(t *testing.T) {
 
 func TestEmailWorkerLoadsScheduledIdleExit(t *testing.T) {
 	values := baseEmailWorkerConfig()
-	values["EMAIL_WORKER_GMAIL_MONITORING_ENABLED"] = "true"
 	values["EMAIL_WORKER_EXIT_WHEN_IDLE"] = "true"
 	values["EMAIL_WORKER_IDLE_EXIT_INTERVAL"] = "60s"
-	values["GOOGLE_OAUTH_CLIENT_ID"] = "client-id"
-	values["GOOGLE_OAUTH_CLIENT_SECRET"] = "client-secret"
-	values["GMAIL_TOKEN_ENCRYPTION_KEY"] = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 
 	cfg, err := worker.LoadConfig(lookup(values))
 	if err != nil {
@@ -38,28 +31,9 @@ func TestEmailWorkerLoadsScheduledIdleExit(t *testing.T) {
 	}
 }
 
-func TestEmailWorkerLoadsEnabledWorkloads(t *testing.T) {
-	values := baseEmailWorkerConfig()
-	values["EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED"] = "true"
-	values["EMAIL_WORKER_GMAIL_MONITORING_ENABLED"] = "true"
-	values["GOOGLE_OAUTH_CLIENT_ID"] = "client-id"
-	values["GOOGLE_OAUTH_CLIENT_SECRET"] = "client-secret"
-	values["GMAIL_TOKEN_ENCRYPTION_KEY"] = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
-	values["FRONTEND_URL"] = "https://app.example.test"
-	values["EMAIL_UNSUBSCRIBE_SECRET"] = strings.Repeat("s", 32)
-
-	cfg, err := worker.LoadConfig(lookup(values))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.CampaignSendingEnabled || !cfg.GmailMonitoringEnabled {
-		t.Fatal("campaign sending and Gmail monitoring should be enabled")
-	}
-}
-
 func TestEmailWorkerRequiresGmailOAuthConfiguration(t *testing.T) {
 	values := baseEmailWorkerConfig()
-	values["EMAIL_WORKER_GMAIL_MONITORING_ENABLED"] = "true"
+	delete(values, "GOOGLE_OAUTH_CLIENT_ID")
 	_, err := worker.LoadConfig(lookup(values))
 	if err == nil || !strings.Contains(err.Error(), "GOOGLE_OAUTH_CLIENT_ID") {
 		t.Fatalf("expected Gmail OAuth configuration error, got %v", err)
@@ -75,6 +49,11 @@ func lookup(values map[string]string) worker.LookupEnv {
 
 func baseEmailWorkerConfig() map[string]string {
 	return map[string]string{
-		"DATABASE_URL": "postgres://worker:secret@db.example.test/app",
+		"DATABASE_URL":               "postgres://worker:secret@db.example.test/app",
+		"GOOGLE_OAUTH_CLIENT_ID":     "client-id",
+		"GOOGLE_OAUTH_CLIENT_SECRET": "client-secret",
+		"GMAIL_TOKEN_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
+		"FRONTEND_URL":               "https://app.example.test",
+		"EMAIL_UNSUBSCRIBE_SECRET":   strings.Repeat("s", 32),
 	}
 }

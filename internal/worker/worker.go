@@ -46,9 +46,6 @@ func New(config Config, logger *slog.Logger) *Runner {
 }
 
 func (r *Runner) Run(ctx context.Context) error {
-	if !r.config.CampaignSendingEnabled && !r.config.GmailMonitoringEnabled {
-		return fmt.Errorf("enable campaign sending or Gmail monitoring with the EMAIL_WORKER_*_ENABLED settings")
-	}
 	database, err := openDatabase(ctx, r.config.DatabaseURL, r.config.Concurrency)
 	if err != nil {
 		return err
@@ -78,8 +75,6 @@ func (r *Runner) Run(ctx context.Context) error {
 		"concurrency", r.config.Concurrency,
 		"exit_when_idle", r.config.ExitWhenIdle,
 		"idle_exit_interval", r.config.IdleExitInterval,
-		"campaign_sending_enabled", r.config.CampaignSendingEnabled,
-		"gmail_monitoring_enabled", r.config.GmailMonitoringEnabled,
 	)
 	select {
 	case <-ctx.Done():
@@ -137,18 +132,15 @@ func (r *Runner) consume(ctx context.Context, jobs <-chan EmailJob) {
 }
 
 func (r *Runner) runEmailJobs(ctx context.Context, jobs chan<- EmailJob) {
-	var sources []EmailJobSource
-	if r.config.CampaignSendingEnabled {
-		sources = append(sources, EmailJobSource{
+	sources := []EmailJobSource{
+		{
 			JobType: "campaign_email",
 			Claim:   r.claimDueCampaignRecipient,
-		})
-	}
-	if r.config.GmailMonitoringEnabled {
-		sources = append(sources, EmailJobSource{
+		},
+		{
 			JobType: "gmail_monitor",
 			Claim:   r.claimDueGmailAccount,
-		})
+		},
 	}
 	r.RunEmailJobsFromSources(ctx, jobs, sources)
 }

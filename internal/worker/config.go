@@ -16,8 +16,6 @@ type Config struct {
 	PollInterval            time.Duration
 	ExitWhenIdle            bool
 	IdleExitInterval        time.Duration
-	CampaignSendingEnabled  bool
-	GmailMonitoringEnabled  bool
 	GoogleOAuthClientID     string
 	GoogleOAuthClientSecret string
 	GmailTokenEncryptionKey string
@@ -44,20 +42,11 @@ func LoadConfig(lookup LookupEnv) (Config, error) {
 	cfg.EmailUnsubscribeSecret = env(lookup, "EMAIL_UNSUBSCRIBE_SECRET")
 	cfg.AccessTokenSecret = env(lookup, "ACCESS_TOKEN_SECRET")
 
-	campaignSendingEnabled, err := envBool(lookup, "EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED", false)
+	exitWhenIdle, err := envBool(lookup, "EMAIL_WORKER_EXIT_WHEN_IDLE", false)
 	if err != nil {
 		return Config{}, err
 	}
-	gmailMonitoringEnabled, err := envBool(lookup, "EMAIL_WORKER_GMAIL_MONITORING_ENABLED", false)
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.CampaignSendingEnabled = campaignSendingEnabled
-	cfg.GmailMonitoringEnabled = gmailMonitoringEnabled
-	cfg.ExitWhenIdle, err = envBool(lookup, "EMAIL_WORKER_EXIT_WHEN_IDLE", false)
-	if err != nil {
-		return Config{}, err
-	}
+	cfg.ExitWhenIdle = exitWhenIdle
 
 	concurrency, err := envInt(lookup, "EMAIL_WORKER_CONCURRENCY", cfg.Concurrency)
 	if err != nil {
@@ -98,37 +87,33 @@ func LoadConfig(lookup LookupEnv) (Config, error) {
 	if cfg.IdleExitInterval <= 0 {
 		return Config{}, fmt.Errorf("EMAIL_WORKER_IDLE_EXIT_INTERVAL must be positive")
 	}
-	if cfg.CampaignSendingEnabled || cfg.GmailMonitoringEnabled {
-		if cfg.GoogleOAuthClientID == "" || cfg.GoogleOAuthClientSecret == "" {
-			return Config{}, fmt.Errorf("GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET are required when email jobs are enabled")
-		}
-		if cfg.GmailTokenEncryptionKey == "" {
-			return Config{}, fmt.Errorf("GMAIL_TOKEN_ENCRYPTION_KEY is required when email jobs are enabled")
-		}
-		decodedKey, decodeErr := base64.URLEncoding.DecodeString(cfg.GmailTokenEncryptionKey)
-		if decodeErr != nil || len(decodedKey) != 32 {
-			return Config{}, fmt.Errorf("GMAIL_TOKEN_ENCRYPTION_KEY must be a URL-safe base64 Fernet key")
-		}
-		if cfg.CampaignSendingEnabled {
-			if cfg.FrontendURL == "" {
-				return Config{}, fmt.Errorf("FRONTEND_URL is required when campaign sending is enabled")
-			}
-			frontendURL, parseErr := url.Parse(cfg.FrontendURL)
-			if parseErr != nil || (frontendURL.Scheme != "https" && frontendURL.Scheme != "http") || frontendURL.Hostname() == "" {
-				return Config{}, fmt.Errorf("FRONTEND_URL must begin with an absolute HTTP(S) URL when campaign sending is enabled")
-			}
-			if cfg.EmailUnsubscribeSecret == "" && cfg.AccessTokenSecret == "" {
-				return Config{}, fmt.Errorf("EMAIL_UNSUBSCRIBE_SECRET or ACCESS_TOKEN_SECRET is required when campaign sending is enabled")
-			}
-			if cfg.EmailUnsubscribeSecret != "" && len(cfg.EmailUnsubscribeSecret) < 32 {
-				return Config{}, fmt.Errorf("EMAIL_UNSUBSCRIBE_SECRET must contain at least 32 characters")
-			}
-			if cfg.EmailUnsubscribeSecret == "" {
-				secret, decodeErr := hex.DecodeString(cfg.AccessTokenSecret)
-				if decodeErr != nil || len(secret) < 32 {
-					return Config{}, fmt.Errorf("ACCESS_TOKEN_SECRET must be at least 64 hexadecimal characters when used for unsubscribe links")
-				}
-			}
+	if cfg.GoogleOAuthClientID == "" || cfg.GoogleOAuthClientSecret == "" {
+		return Config{}, fmt.Errorf("GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET are required")
+	}
+	if cfg.GmailTokenEncryptionKey == "" {
+		return Config{}, fmt.Errorf("GMAIL_TOKEN_ENCRYPTION_KEY is required")
+	}
+	decodedKey, decodeErr := base64.URLEncoding.DecodeString(cfg.GmailTokenEncryptionKey)
+	if decodeErr != nil || len(decodedKey) != 32 {
+		return Config{}, fmt.Errorf("GMAIL_TOKEN_ENCRYPTION_KEY must be a URL-safe base64 Fernet key")
+	}
+	if cfg.FrontendURL == "" {
+		return Config{}, fmt.Errorf("FRONTEND_URL is required")
+	}
+	frontendURL, parseErr := url.Parse(cfg.FrontendURL)
+	if parseErr != nil || (frontendURL.Scheme != "https" && frontendURL.Scheme != "http") || frontendURL.Hostname() == "" {
+		return Config{}, fmt.Errorf("FRONTEND_URL must begin with an absolute HTTP(S) URL")
+	}
+	if cfg.EmailUnsubscribeSecret == "" && cfg.AccessTokenSecret == "" {
+		return Config{}, fmt.Errorf("EMAIL_UNSUBSCRIBE_SECRET or ACCESS_TOKEN_SECRET is required")
+	}
+	if cfg.EmailUnsubscribeSecret != "" && len(cfg.EmailUnsubscribeSecret) < 32 {
+		return Config{}, fmt.Errorf("EMAIL_UNSUBSCRIBE_SECRET must contain at least 32 characters")
+	}
+	if cfg.EmailUnsubscribeSecret == "" {
+		secret, decodeErr := hex.DecodeString(cfg.AccessTokenSecret)
+		if decodeErr != nil || len(secret) < 32 {
+			return Config{}, fmt.Errorf("ACCESS_TOKEN_SECRET must be at least 64 hexadecimal characters when used for unsubscribe links")
 		}
 	}
 	return cfg, nil

@@ -6,11 +6,9 @@ it does not use Upstash queues or depend on the provider `background-worker`.
 The Agent API continues to own campaign and Gmail endpoints and shared database
 models.
 
-Both workloads are opt-in. In particular,
-`EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED=true` can immediately send due recipients
-in running campaigns. Enable it only after the provider worker with the old
-email implementation has been replaced, and verify behavior with a controlled
-staging campaign first.
+Campaign delivery and Gmail monitoring always run when this worker starts.
+Campaign sending can immediately send due recipients in running campaigns;
+verify with a controlled staging campaign before deploying against production.
 
 ## Configuration
 
@@ -19,9 +17,6 @@ overriding process environment variables. Configure:
 
 - `DATABASE_URL`: the Agent PostgreSQL database, with access to campaign,
   contact, company, organization, and connected Gmail account tables.
-- `EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED` and
-  `EMAIL_WORKER_GMAIL_MONITORING_ENABLED`: independent opt-in switches;
-  at least one must be enabled to start the worker.
 - `EMAIL_WORKER_CONCURRENCY`: maximum in-flight email jobs (1–50, default 10).
 - `EMAIL_WORKER_POLL_INTERVAL`: database polling interval (default 2s).
 - `EMAIL_WORKER_EXIT_WHEN_IDLE`: stop after no claimable work for the configured
@@ -60,19 +55,12 @@ work until the database has had no claimable work for 45 seconds and all active
 jobs have completed. The 6-hour GitHub job
 timeout is a hard ceiling, not the normal run duration.
 
-Set these repository **Actions variables** to enable the workload(s):
-
-- `EMAIL_WORKER_GMAIL_MONITORING_ENABLED`: set to `true` to monitor Gmail
-  replies and bounces.
-- `EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED`: set to `true` to send campaign
-  email. This can immediately send due recipients in running campaigns; first
-  validate with a controlled staging campaign.
-- `FRONTEND_URL`: required when campaign sending is enabled.
-
-Unset workload variables default to `false`. If both are false, GitHub skips the
-job. Configure these repository **Actions secrets**:
+Both workloads always run; no enablement variables are needed. Since a run can
+send due recipients in running campaigns, validate with a controlled staging
+campaign before enabling production Actions. Configure `FRONTEND_URL` as a
+repository Actions variable and these repository **Actions secrets**:
 `DATABASE_URL`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and
-`GMAIL_TOKEN_ENCRYPTION_KEY`. Campaign sending additionally requires
+`GMAIL_TOKEN_ENCRYPTION_KEY`. Campaign sending also requires
 `EMAIL_UNSUBSCRIBE_SECRET` (or `ACCESS_TOKEN_SECRET` matching the API).
 
 The schedule is every 15 minutes, so Gmail monitoring cannot run more often

@@ -14,7 +14,6 @@ concurrency:
 
 jobs:
   process-email-work:
-    if: vars.EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED == 'true' || vars.EMAIL_WORKER_GMAIL_MONITORING_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -45,8 +44,6 @@ jobs:
           FRONTEND_URL: ${{ vars.FRONTEND_URL }}
           EMAIL_UNSUBSCRIBE_SECRET: ${{ secrets.EMAIL_UNSUBSCRIBE_SECRET }}
           ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
-          EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED: ${{ vars.EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED || 'false' }}
-          EMAIL_WORKER_GMAIL_MONITORING_ENABLED: ${{ vars.EMAIL_WORKER_GMAIL_MONITORING_ENABLED || 'false' }}
           EMAIL_WORKER_CONCURRENCY: "10"
           EMAIL_WORKER_POLL_INTERVAL: 2s
           EMAIL_WORKER_EXIT_WHEN_IDLE: "true"
