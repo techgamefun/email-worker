@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+
+build/
+dist/
+/bin/
+*.exe
+
+*.log
+logs/
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

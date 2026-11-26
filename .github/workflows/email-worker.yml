@@ -1,0 +1,55 @@
+name: Email worker
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: email-worker
+  cancel-in-progress: false
+
+jobs:
+  process-email-work:
+    if: vars.EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED == 'true' || vars.EMAIL_WORKER_GMAIL_MONITORING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Test email worker
+        run: go test ./...
+
+      - name: Vet email worker
+        run: go vet ./...
+
+      - name: Build email worker
+        run: go build -o "$RUNNER_TEMP/email-worker" ./cmd/worker
+
+      - name: Process email work until idle
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          GMAIL_TOKEN_ENCRYPTION_KEY: ${{ secrets.GMAIL_TOKEN_ENCRYPTION_KEY }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          EMAIL_UNSUBSCRIBE_SECRET: ${{ secrets.EMAIL_UNSUBSCRIBE_SECRET }}
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED: ${{ vars.EMAIL_WORKER_CAMPAIGN_SENDING_ENABLED || 'false' }}
+          EMAIL_WORKER_GMAIL_MONITORING_ENABLED: ${{ vars.EMAIL_WORKER_GMAIL_MONITORING_ENABLED || 'false' }}
+          EMAIL_WORKER_CONCURRENCY: "10"
+          EMAIL_WORKER_POLL_INTERVAL: 2s
+          EMAIL_WORKER_EXIT_WHEN_IDLE: "true"
+          EMAIL_WORKER_IDLE_EXIT_INTERVAL: 45s
+          EMAIL_MONITOR_INTERVAL_SECONDS: "300"
+        run: "$RUNNER_TEMP/email-worker"
