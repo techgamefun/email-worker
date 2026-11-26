@@ -432,7 +432,7 @@ func (r *Runner) deliverCampaignRecipient(ctx context.Context, recipientID strin
 	if recipientEmail == "" {
 		return "The selected contact no longer has a business email address.", false, fmt.Errorf("campaign contact has no email")
 	}
-	normalized, err := normalizeEmail(recipientEmail)
+	normalized, err := NormalizeEmail(recipientEmail)
 	if err != nil {
 		return "The selected contact does not have a valid email address.", false, err
 	}
@@ -486,11 +486,11 @@ func (r *Runner) deliverCampaignRecipient(ctx context.Context, recipientID strin
 	} else if reason != "" {
 		return "Sending is blocked because this address is on the platform-wide do-not-contact list.", false, fmt.Errorf("recipient is suppressed (%s)", reason)
 	}
-	renderedSubject, err := renderCampaignTemplate(subject, contextData, false)
+	renderedSubject, err := RenderCampaignTemplate(subject, contextData, false)
 	if err != nil {
 		return "The campaign email template could not be rendered.", false, err
 	}
-	renderedBody, err := renderCampaignTemplate(body, contextData, true)
+	renderedBody, err := RenderCampaignTemplate(body, contextData, true)
 	if err != nil {
 		return "The campaign email template could not be rendered.", false, err
 	}
@@ -501,13 +501,13 @@ func (r *Runner) deliverCampaignRecipient(ctx context.Context, recipientID strin
 	if utf8.RuneCountInString(renderedBody) > 500_000 {
 		return "The rendered email body is too large.", false, fmt.Errorf("rendered email body exceeds limit")
 	}
-	unsubscribeURL, oneClickURL, err := r.campaignUnsubscribeURLs(item.orgID, normalized)
+	unsubscribeURL, oneClickURL, err := r.CampaignUnsubscribeURLs(item.orgID, normalized)
 	if err != nil {
 		return "The email unsubscribe link could not be generated.", false, err
 	}
 	htmlBody := appendUnsubscribeHTML(renderedBody, unsubscribeURL)
 	plainBody := appendUnsubscribeText(htmlToPlainText(renderedBody), unsubscribeURL)
-	raw, err := newCampaignMessage(*item.accountEmail, normalized, renderedSubject, plainBody, htmlBody, unsubscribeURL, oneClickURL)
+	raw, err := NewCampaignMessage(*item.accountEmail, normalized, renderedSubject, plainBody, htmlBody, unsubscribeURL, oneClickURL)
 	if err != nil {
 		return "The campaign email could not be prepared.", false, err
 	}
@@ -670,7 +670,8 @@ func (r *Runner) companyCrawledText(ctx context.Context, organizationID, domain,
 	return text, nil
 }
 
-func renderCampaignTemplate(source string, contextData map[string]any, autoescape bool) (string, error) {
+// RenderCampaignTemplate renders a campaign template with the production sandbox.
+func RenderCampaignTemplate(source string, contextData map[string]any, autoescape bool) (string, error) {
 	configuration := config.New()
 	configuration.StrictUndefined = true
 	configuration.AutoEscape = autoescape
@@ -753,7 +754,8 @@ func (r *Runner) emailSuppressionReason(ctx context.Context, organizationID, ema
 	return *reason, nil
 }
 
-func (r *Runner) campaignUnsubscribeURLs(organizationID, email string) (string, string, error) {
+// CampaignUnsubscribeURLs creates API-compatible unsubscribe URLs for a recipient.
+func (r *Runner) CampaignUnsubscribeURLs(organizationID, email string) (string, string, error) {
 	secret := []byte(r.config.EmailUnsubscribeSecret)
 	if len(secret) == 0 {
 		mac := hmac.New(sha256.New, []byte(r.config.AccessTokenSecret))

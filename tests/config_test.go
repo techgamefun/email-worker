@@ -1,15 +1,14 @@
-package worker
+package tests
 
 import (
 	"strings"
 	"testing"
+
+	worker "email-worker/internal/worker"
 )
 
 func TestEmailWorkerJobsAreDisabledByDefault(t *testing.T) {
-	cfg, err := LoadConfig(func(key string) (string, bool) {
-		value, ok := baseEmailWorkerConfig()[key]
-		return value, ok
-	})
+	cfg, err := worker.LoadConfig(lookup(baseEmailWorkerConfig()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,10 +29,7 @@ func TestEmailWorkerLoadsScheduledIdleExit(t *testing.T) {
 	values["GOOGLE_OAUTH_CLIENT_SECRET"] = "client-secret"
 	values["GMAIL_TOKEN_ENCRYPTION_KEY"] = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 
-	cfg, err := LoadConfig(func(key string) (string, bool) {
-		value, ok := values[key]
-		return value, ok
-	})
+	cfg, err := worker.LoadConfig(lookup(values))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,10 +48,7 @@ func TestEmailWorkerLoadsEnabledWorkloads(t *testing.T) {
 	values["FRONTEND_URL"] = "https://app.example.test"
 	values["EMAIL_UNSUBSCRIBE_SECRET"] = strings.Repeat("s", 32)
 
-	cfg, err := LoadConfig(func(key string) (string, bool) {
-		value, ok := values[key]
-		return value, ok
-	})
+	cfg, err := worker.LoadConfig(lookup(values))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,12 +60,16 @@ func TestEmailWorkerLoadsEnabledWorkloads(t *testing.T) {
 func TestEmailWorkerRequiresGmailOAuthConfiguration(t *testing.T) {
 	values := baseEmailWorkerConfig()
 	values["EMAIL_WORKER_GMAIL_MONITORING_ENABLED"] = "true"
-	_, err := LoadConfig(func(key string) (string, bool) {
-		value, ok := values[key]
-		return value, ok
-	})
+	_, err := worker.LoadConfig(lookup(values))
 	if err == nil || !strings.Contains(err.Error(), "GOOGLE_OAUTH_CLIENT_ID") {
 		t.Fatalf("expected Gmail OAuth configuration error, got %v", err)
+	}
+}
+
+func lookup(values map[string]string) worker.LookupEnv {
+	return func(key string) (string, bool) {
+		value, ok := values[key]
+		return value, ok
 	}
 }
 

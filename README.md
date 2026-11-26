@@ -49,6 +49,9 @@ go vet .\...
 go run .\cmd\worker
 ```
 
+Automated tests are kept in the top-level `tests` directory and exercise the
+worker through its exported package API.
+
 ## Scheduled GitHub Actions worker
 
 The included `.github/workflows/email-worker.yml` runs every 15 minutes and can

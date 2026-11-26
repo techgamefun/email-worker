@@ -13,9 +13,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type job struct {
-	jobType string
-	id      string
+// EmailJob identifies one claimed email workload item.
+type EmailJob struct {
+	JobType string
+	ID      string
 }
 
 type Runner struct {
@@ -27,9 +28,10 @@ type Runner struct {
 	inFlight    atomic.Int32
 }
 
-type emailJobSource struct {
-	jobType string
-	claim   func(context.Context) (string, error)
+// EmailJobSource claims work of one type for the worker's polling loop.
+type EmailJobSource struct {
+	JobType string
+	Claim   func(context.Context) (string, error)
 }
 
 func New(config Config, logger *slog.Logger) *Runner {
@@ -56,7 +58,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	pollCtx, stopPolling := context.WithCancel(ctx)
 	defer stopPolling()
-	jobs := make(chan job)
+	jobs := make(chan EmailJob)
 	var workers sync.WaitGroup
 	for index := 0; index < r.config.Concurrency; index++ {
 		workers.Add(1)
@@ -114,44 +116,45 @@ func openDatabase(ctx context.Context, connectionString string, maxConnections i
 	return pool, nil
 }
 
-func (r *Runner) consume(ctx context.Context, jobs <-chan job) {
+func (r *Runner) consume(ctx context.Context, jobs <-chan EmailJob) {
 	for current := range jobs {
 		var err error
-		switch current.jobType {
+		switch current.JobType {
 		case "campaign_email":
-			err = r.processCampaignRecipient(ctx, current.id)
+			err = r.processCampaignRecipient(ctx, current.ID)
 		case "gmail_monitor":
-			err = r.processGmailMonitor(ctx, current.id)
+			err = r.processGmailMonitor(ctx, current.ID)
 		default:
-			err = fmt.Errorf("unsupported email job type %q", current.jobType)
+			err = fmt.Errorf("unsupported email job type %q", current.JobType)
 		}
 		if err != nil {
-			r.logger.Error("email job processing failed", "type", current.jobType, "id", current.id, "error", err)
+			r.logger.Error("email job processing failed", "type", current.JobType, "id", current.ID, "error", err)
 		} else {
-			r.logger.Debug("email job finished", "type", current.jobType, "id", current.id)
+			r.logger.Debug("email job finished", "type", current.JobType, "id", current.ID)
 		}
-		r.inFlight.Add(-1)
+		r.MarkEmailJobComplete()
 	}
 }
 
-func (r *Runner) runEmailJobs(ctx context.Context, jobs chan<- job) {
-	var sources []emailJobSource
+func (r *Runner) runEmailJobs(ctx context.Context, jobs chan<- EmailJob) {
+	var sources []EmailJobSource
 	if r.config.CampaignSendingEnabled {
-		sources = append(sources, emailJobSource{
-			jobType: "campaign_email",
-			claim:   r.claimDueCampaignRecipient,
+		sources = append(sources, EmailJobSource{
+			JobType: "campaign_email",
+			Claim:   r.claimDueCampaignRecipient,
 		})
 	}
 	if r.config.GmailMonitoringEnabled {
-		sources = append(sources, emailJobSource{
-			jobType: "gmail_monitor",
-			claim:   r.claimDueGmailAccount,
+		sources = append(sources, EmailJobSource{
+			JobType: "gmail_monitor",
+			Claim:   r.claimDueGmailAccount,
 		})
 	}
-	r.runEmailJobsFromSources(ctx, jobs, sources)
+	r.RunEmailJobsFromSources(ctx, jobs, sources)
 }
 
-func (r *Runner) runEmailJobsFromSources(ctx context.Context, jobs chan<- job, sources []emailJobSource) {
+// RunEmailJobsFromSources polls and dispatches claimed work until cancelled or idle.
+func (r *Runner) RunEmailJobsFromSources(ctx context.Context, jobs chan<- EmailJob, sources []EmailJobSource) {
 	pollTimer := time.NewTimer(0)
 	defer pollTimer.Stop()
 	lastActivity := time.Now()
@@ -164,9 +167,9 @@ func (r *Runner) runEmailJobsFromSources(ctx context.Context, jobs chan<- job, s
 		foundWork := false
 		claimFailed := false
 		for _, source := range sources {
-			id, err := source.claim(ctx)
+			id, err := source.Claim(ctx)
 			if err != nil {
-				r.logger.Error("could not claim email job", "type", source.jobType, "error", err)
+				r.logger.Error("could not claim email job", "type", source.JobType, "error", err)
 				claimFailed = true
 				continue
 			}
@@ -177,12 +180,13 @@ func (r *Runner) runEmailJobsFromSources(ctx context.Context, jobs chan<- job, s
 			lastActivity = time.Now()
 			r.inFlight.Add(1)
 			select {
-			case jobs <- job{jobType: source.jobType, id: id}:
+			case jobs <- EmailJob{JobType: source.JobType, ID: id}:
 			case <-ctx.Done():
 				r.inFlight.Add(-1)
 				return
 			}
 		}
+
 		if !foundWork && !claimFailed && r.config.ExitWhenIdle &&
 			r.inFlight.Load() == 0 && time.Since(lastActivity) >= r.config.IdleExitInterval {
 			r.logger.Info("email worker idle; stopping job polling")
@@ -190,4 +194,9 @@ func (r *Runner) runEmailJobsFromSources(ctx context.Context, jobs chan<- job, s
 		}
 		pollTimer.Reset(r.config.PollInterval)
 	}
+}
+
+// MarkEmailJobComplete signals that a dispatched email job has finished.
+func (r *Runner) MarkEmailJobComplete() {
+	r.inFlight.Add(-1)
 }

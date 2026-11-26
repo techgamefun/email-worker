@@ -1,4 +1,4 @@
-package worker
+package tests
 
 import (
 	"crypto/aes"
@@ -7,16 +7,20 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"testing"
+
+	worker "email-worker/internal/worker"
 )
 
 func TestRenderCampaignTemplateSupportsJinjaDefaultAndAutoescape(t *testing.T) {
 	context := map[string]any{
 		"contact": map[string]any{"first_name": "<Sam & Co>"},
 	}
-	subject, err := renderCampaignTemplate(
+	subject, err := worker.RenderCampaignTemplate(
 		"Hello {{ contact.first_name | default('there') }}",
 		context,
 		false,
@@ -27,7 +31,7 @@ func TestRenderCampaignTemplateSupportsJinjaDefaultAndAutoescape(t *testing.T) {
 	if subject != "Hello <Sam & Co>" {
 		t.Fatalf("subject = %q", subject)
 	}
-	body, err := renderCampaignTemplate(
+	body, err := worker.RenderCampaignTemplate(
 		"<p>Hello {{ contact.first_name | default('there') }}</p>",
 		context,
 		true,
@@ -41,7 +45,7 @@ func TestRenderCampaignTemplateSupportsJinjaDefaultAndAutoescape(t *testing.T) {
 }
 
 func TestRenderCampaignTemplateRejectsSafeFilter(t *testing.T) {
-	_, err := renderCampaignTemplate(
+	_, err := worker.RenderCampaignTemplate(
 		"{{ contact.first_name | safe }}",
 		map[string]any{"contact": map[string]any{"first_name": "Sam"}},
 		true,
@@ -56,7 +60,7 @@ func TestRenderCampaignTemplateDefaultHandlesEmptyAndMissingValues(t *testing.T)
 		{"contact": map[string]any{"first_name": ""}},
 		{"contact": map[string]any{}},
 	} {
-		rendered, err := renderCampaignTemplate(
+		rendered, err := worker.RenderCampaignTemplate(
 			"{{ contact.first_name | default('there') }}",
 			context,
 			false,
@@ -75,7 +79,7 @@ func TestDecryptFernet(t *testing.T) {
 	encodedKey := base64.URLEncoding.EncodeToString(keyBytes)
 	const expected = "refresh-token-test"
 	encodedToken := makeFernetTestToken(t, keyBytes, expected)
-	actual, err := decryptFernet(encodedKey, encodedToken)
+	actual, err := worker.DecryptFernet(encodedKey, encodedToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,13 +87,13 @@ func TestDecryptFernet(t *testing.T) {
 		t.Fatalf("decrypted token = %q, want %q", actual, expected)
 	}
 	tampered := encodedToken[:len(encodedToken)-4] + "AAAA"
-	if _, err := decryptFernet(encodedKey, tampered); err == nil {
+	if _, err := worker.DecryptFernet(encodedKey, tampered); err == nil {
 		t.Fatal("expected a modified token to fail authentication")
 	}
 }
 
 func TestNormalizeEmailUsesIDNADomain(t *testing.T) {
-	got, err := normalizeEmail("User@bücher.example")
+	got, err := worker.NormalizeEmail("User@bücher.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +103,7 @@ func TestNormalizeEmailUsesIDNADomain(t *testing.T) {
 }
 
 func TestCampaignMessageIncludesOneClickUnsubscribeHeaders(t *testing.T) {
-	raw, err := newCampaignMessage(
+	raw, err := worker.NewCampaignMessage(
 		"sender@example.com",
 		"recipient@example.com",
 		"Hello",
@@ -152,11 +156,11 @@ func makeFernetTestToken(t *testing.T, key []byte, plaintext string) string {
 }
 
 func TestCampaignUnsubscribeTokenClaimsMatchPythonShape(t *testing.T) {
-	runner := &Runner{config: Config{
+	runner := worker.New(worker.Config{
 		EmailUnsubscribeSecret: "test-unsubscribe-secret",
 		FrontendURL:            "https://app.example",
-	}}
-	plain, oneClick, err := runner.campaignUnsubscribeURLs(
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	plain, oneClick, err := runner.CampaignUnsubscribeURLs(
 		"00000000-0000-0000-0000-000000000001",
 		"person@example.com",
 	)

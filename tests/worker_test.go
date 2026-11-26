@@ -1,4 +1,4 @@
-package worker
+package tests
 
 import (
 	"context"
@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	worker "email-worker/internal/worker"
 )
 
 func TestEmailWorkerExitsAfterIdleInterval(t *testing.T) {
-	runner := New(
-		Config{
+	runner := worker.New(
+		worker.Config{
 			ExitWhenIdle:     true,
 			IdleExitInterval: 15 * time.Millisecond,
 			PollInterval:     time.Millisecond,
@@ -19,8 +21,8 @@ func TestEmailWorkerExitsAfterIdleInterval(t *testing.T) {
 	)
 	done := make(chan struct{})
 	go func() {
-		runner.runEmailJobsFromSources(context.Background(), make(chan job), []emailJobSource{
-			{jobType: "test", claim: func(context.Context) (string, error) { return "", nil }},
+		runner.RunEmailJobsFromSources(context.Background(), make(chan worker.EmailJob), []worker.EmailJobSource{
+			{JobType: "test", Claim: func(context.Context) (string, error) { return "", nil }},
 		})
 		close(done)
 	}()
@@ -33,19 +35,19 @@ func TestEmailWorkerExitsAfterIdleInterval(t *testing.T) {
 }
 
 func TestEmailWorkerWaitsForActiveJobsBeforeIdleExit(t *testing.T) {
-	runner := New(
-		Config{
+	runner := worker.New(
+		worker.Config{
 			ExitWhenIdle:     true,
 			IdleExitInterval: 15 * time.Millisecond,
 			PollInterval:     time.Millisecond,
 		},
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
-	jobs := make(chan job)
+	jobs := make(chan worker.EmailJob)
 	claimed := false
-	source := emailJobSource{
-		jobType: "test",
-		claim: func(context.Context) (string, error) {
+	source := worker.EmailJobSource{
+		JobType: "test",
+		Claim: func(context.Context) (string, error) {
 			if claimed {
 				return "", nil
 			}
@@ -55,14 +57,14 @@ func TestEmailWorkerWaitsForActiveJobsBeforeIdleExit(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		runner.runEmailJobsFromSources(context.Background(), jobs, []emailJobSource{source})
+		runner.RunEmailJobsFromSources(context.Background(), jobs, []worker.EmailJobSource{source})
 		close(done)
 	}()
 
 	select {
 	case current := <-jobs:
-		if current.id != "job-1" {
-			t.Fatalf("dispatched job ID = %q, want job-1", current.id)
+		if current.ID != "job-1" {
+			t.Fatalf("dispatched job ID = %q, want job-1", current.ID)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("email worker did not dispatch its claimed job")
@@ -74,7 +76,7 @@ func TestEmailWorkerWaitsForActiveJobsBeforeIdleExit(t *testing.T) {
 		t.Fatal("email worker exited while a job was still active")
 	default:
 	}
-	runner.inFlight.Add(-1)
+	runner.MarkEmailJobComplete()
 
 	select {
 	case <-done:

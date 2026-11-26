@@ -81,7 +81,7 @@ func (c *gmailTokenCache) get(ctx context.Context, runner *Runner, accountID, en
 		return cached.value, nil
 	}
 
-	refreshToken, err := decryptFernet(runner.config.GmailTokenEncryptionKey, encrypted)
+	refreshToken, err := DecryptFernet(runner.config.GmailTokenEncryptionKey, encrypted)
 	if err != nil {
 		return "", err
 	}
@@ -176,7 +176,8 @@ func (g *gmailAPI) request(ctx context.Context, method, path string, body any, r
 	return nil
 }
 
-func decryptFernet(encodedKey, encodedToken string) (string, error) {
+// DecryptFernet decrypts a saved refresh token using the API's Fernet key.
+func DecryptFernet(encodedKey, encodedToken string) (string, error) {
 	key, err := base64.URLEncoding.DecodeString(encodedKey)
 	if err != nil || len(key) != 32 {
 		return "", fmt.Errorf("GMAIL_TOKEN_ENCRYPTION_KEY is invalid")
@@ -498,12 +499,12 @@ func messageFromRecipient(payload gmailPart, recipient string) bool {
 	if err != nil {
 		return false
 	}
-	normalized, err := normalizeEmail(recipient)
+	normalized, err := NormalizeEmail(recipient)
 	if err != nil {
 		return false
 	}
 	for _, address := range addresses {
-		if parsed, parseErr := normalizeEmail(address.Address); parseErr == nil && parsed == normalized {
+		if parsed, parseErr := NormalizeEmail(address.Address); parseErr == nil && parsed == normalized {
 			return true
 		}
 	}
@@ -576,7 +577,7 @@ func (r *Runner) detectHardBounces(ctx context.Context, client *gmailAPI, accoun
 		}
 		addresses := make(map[string]struct{})
 		for _, match := range emailPattern.FindAllString(report, -1) {
-			if normalized, normalizeErr := normalizeEmail(match); normalizeErr == nil {
+			if normalized, normalizeErr := NormalizeEmail(match); normalizeErr == nil {
 				addresses[normalized] = struct{}{}
 			}
 		}
@@ -647,7 +648,8 @@ func gmailMessageText(payload gmailPart) string {
 	return html.UnescapeString(joined)
 }
 
-func normalizeEmail(value string) (string, error) {
+// NormalizeEmail validates and canonicalizes an email address.
+func NormalizeEmail(value string) (string, error) {
 	address, err := mail.ParseAddress(strings.TrimSpace(value))
 	if err != nil {
 		return "", fmt.Errorf("invalid email address")
@@ -665,7 +667,7 @@ func normalizeEmail(value string) (string, error) {
 }
 
 func verifyEmailMX(ctx context.Context, email string) (string, error) {
-	normalized, err := normalizeEmail(email)
+	normalized, err := NormalizeEmail(email)
 	if err != nil {
 		return "invalid", nil
 	}
@@ -701,7 +703,8 @@ func verifyEmailMX(ctx context.Context, email string) (string, error) {
 	}
 }
 
-func newCampaignMessage(from, to, subject, plainBody, htmlBody, unsubscribeURL, oneClickURL string) (string, error) {
+// NewCampaignMessage creates the MIME message sent through Gmail.
+func NewCampaignMessage(from, to, subject, plainBody, htmlBody, unsubscribeURL, oneClickURL string) (string, error) {
 	var output bytes.Buffer
 	writer := multipart.NewWriter(&output)
 	boundary := writer.Boundary()
