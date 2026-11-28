@@ -325,7 +325,7 @@ type followUpStep struct {
 type campaignDelivery struct {
 	orgID          string
 	campaignID     string
-	companyID      string
+	websiteID      string
 	contactID      string
 	accountID      string
 	ownerID        string
@@ -348,7 +348,7 @@ type campaignDelivery struct {
 func (r *Runner) deliverCampaignRecipient(ctx context.Context, recipientID string) (string, bool, error) {
 	var item campaignDelivery
 	err := r.database.QueryRow(ctx, `
-		SELECT c.org_id::text, c.id::text, r.company_id::text, r.contact_id::text,
+		SELECT c.org_id::text, c.id::text, r.website_id::text, r.contact_id::text,
 		       r.gmail_account_id::text, c.created_by::text, r.current_step, r.attempts,
 		       c.status, c.template_id::text, c.follow_up_steps, c.verify_mx,
 		       c.timezone, c.daily_limit_per_account, c.send_window_start_hour,
@@ -363,7 +363,7 @@ func (r *Runner) deliverCampaignRecipient(ctx context.Context, recipientID strin
 		  ON a.id = r.gmail_account_id AND a.org_id = c.org_id
 		WHERE r.id = $1 AND r.status = 'processing'
 	`, recipientID).Scan(
-		&item.orgID, &item.campaignID, &item.companyID, &item.contactID,
+		&item.orgID, &item.campaignID, &item.websiteID, &item.contactID,
 		&item.accountID, &item.ownerID, &item.currentStep, &item.attempts,
 		&item.campaignStatus, &item.templateID, &item.followUpsJSON, &item.verifyMX,
 		&item.timezone, &item.dailyLimit, &item.windowStart, &item.windowEnd,
@@ -532,26 +532,26 @@ func (r *Runner) deliverCampaignRecipient(ctx context.Context, recipientID strin
 }
 
 func (r *Runner) loadCampaignContext(ctx context.Context, item campaignDelivery) (map[string]any, string, error) {
-	var company map[string]any
-	var companyName, normalizedName, website, domain, industry, city, state, softwareNeed, leadStatus *string
+	var website map[string]any
+	var businessName, websiteURL, domain, industry, city, state, softwareNeed, status *string
 	var leadScore *int
 	var createdAt time.Time
 	if err := r.database.QueryRow(ctx, `
-		SELECT name, normalized_name, website, domain, industry, city, state,
-		       software_need, lead_score, lead_status, created_at
-		FROM companies WHERE id = $1 AND organization_id = $2
-	`, item.companyID, item.orgID).Scan(
-		&companyName, &normalizedName, &website, &domain, &industry, &city, &state,
-		&softwareNeed, &leadScore, &leadStatus, &createdAt,
+		SELECT business_name, website_url, domain, industry, city, state,
+		       software_need, lead_score, status, created_at
+		FROM websites WHERE id = $1 AND organization_id = $2
+	`, item.websiteID, item.orgID).Scan(
+		&businessName, &websiteURL, &domain, &industry, &city, &state,
+		&softwareNeed, &leadScore, &status, &createdAt,
 	); err != nil {
-		return nil, "", fmt.Errorf("load campaign company: %w", err)
+		return nil, "", fmt.Errorf("load campaign website: %w", err)
 	}
 	var contactName, role, email, phone *string
 	var publiclyListed bool
 	if err := r.database.QueryRow(ctx, `
 		SELECT name, role, business_email, business_phone, is_publicly_listed
-		FROM contacts WHERE id = $1 AND company_id = $2 AND organization_id = $3
-	`, item.contactID, item.companyID, item.orgID).Scan(
+		FROM contacts WHERE id = $1 AND website_id = $2 AND organization_id = $3
+	`, item.contactID, item.websiteID, item.orgID).Scan(
 		&contactName, &role, &email, &phone, &publiclyListed,
 	); err != nil {
 		return nil, "", fmt.Errorf("load campaign contact: %w", err)
@@ -579,23 +579,23 @@ func (r *Runner) loadCampaignContext(ctx context.Context, item campaignDelivery)
 	senderEmail.Close()
 	senderLocal := strings.SplitN(accountEmail, "@", 2)[0]
 	senderName := strings.Title(strings.ToLower(strings.NewReplacer(".", " ", "_", " ").Replace(senderLocal)))
-	leadStatusValue := any(nil)
-	if leadStatus != nil {
-		leadStatusValue = *leadStatus
+	statusValue := any(nil)
+	if status != nil {
+		statusValue = *status
 	}
-	company = map[string]any{
-		"id": item.companyID, "name": nullableValue(companyName),
-		"normalized_name": nullableValue(normalizedName), "website": nullableValue(website),
+	website = map[string]any{
+		"id": item.websiteID, "name": nullableValue(businessName),
+		"website": nullableValue(websiteURL),
 		"domain": nullableValue(domain), "industry": nullableValue(industry),
 		"city": nullableValue(city), "state": nullableValue(state),
-		"phone": nullableValue(phone), "status": leadStatusValue,
-		"lead_status": leadStatusValue, "lead_score": nullableValue(leadScore),
+		"phone": nullableValue(phone), "status": statusValue,
+		"lead_score": nullableValue(leadScore),
 		"software_need": nullableValue(softwareNeed), "created_at": createdAt,
 		"crawled_text": "",
 	}
 	firstName, lastName := splitName(nullableValue(contactName))
 	contextData := map[string]any{
-		"company": company,
+		"website": website,
 		"contact": map[string]any{
 			"id": item.contactID, "name": nullableValue(contactName),
 			"first_name": firstName, "last_name": lastName, "role": nullableValue(role),
@@ -608,15 +608,15 @@ func (r *Runner) loadCampaignContext(ctx context.Context, item campaignDelivery)
 			"organization": organizationName,
 		},
 	}
-	crawledText, err := r.companyCrawledText(ctx, item.orgID, stringOrEmpty(domain), stringOrEmpty(website))
+	crawledText, err := r.websiteCrawledText(ctx, item.orgID, stringOrEmpty(domain), stringOrEmpty(websiteURL))
 	if err != nil {
 		return nil, "", err
 	}
-	company["crawled_text"] = crawledText
+	website["crawled_text"] = crawledText
 	return contextData, stringOrEmpty(email), nil
 }
 
-func (r *Runner) companyCrawledText(ctx context.Context, organizationID, domain, website string) (string, error) {
+func (r *Runner) websiteCrawledText(ctx context.Context, organizationID, domain, website string) (string, error) {
 	host := strings.ToLower(strings.TrimSpace(domain))
 	if host == "" {
 		host = strings.TrimSpace(website)
@@ -640,7 +640,7 @@ func (r *Runner) companyCrawledText(ctx context.Context, organizationID, domain,
 		ORDER BY w.updated_at DESC
 	`, organizationID, host)
 	if err != nil {
-		return "", fmt.Errorf("load company crawl text: %w", err)
+		return "", fmt.Errorf("load website crawl text: %w", err)
 	}
 	defer rows.Close()
 	var sections []string
@@ -652,7 +652,7 @@ func (r *Runner) companyCrawledText(ctx context.Context, organizationID, domain,
 			scanTargets[i] = &values[i]
 		}
 		if err := rows.Scan(scanTargets...); err != nil {
-			return "", fmt.Errorf("read company crawl text: %w", err)
+			return "", fmt.Errorf("read website crawl text: %w", err)
 		}
 		for i, value := range values {
 			if value != nil && strings.TrimSpace(*value) != "" {
@@ -661,7 +661,7 @@ func (r *Runner) companyCrawledText(ctx context.Context, organizationID, domain,
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return "", fmt.Errorf("iterate company crawl text: %w", err)
+		return "", fmt.Errorf("iterate website crawl text: %w", err)
 	}
 	text := strings.Join(sections, "\n\n")
 	if utf8.RuneCountInString(text) > 50_000 {
@@ -893,10 +893,10 @@ func (r *Runner) persistCampaignDelivery(
 		return fmt.Errorf("update campaign recipient after delivery: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE companies SET last_email_sent_at = $2
+		UPDATE websites SET last_email_sent_at = $2
 		WHERE id = $1 AND organization_id = $3
-	`, item.companyID, now, item.orgID); err != nil {
-		return fmt.Errorf("update company last email timestamp: %w", err)
+	`, item.websiteID, now, item.orgID); err != nil {
+		return fmt.Errorf("update website last email timestamp: %w", err)
 	}
 	if err := completeCampaignInTx(ctx, tx, item.campaignID, now); err != nil {
 		return err
